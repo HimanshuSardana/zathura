@@ -19,6 +19,7 @@
 #include "visual.h"
 #include "shortcuts.h"
 #include "zathura.h"
+#include "commands.h"
 #include "document-widget.h"
 
 typedef struct zathura_page_widget_private_s {
@@ -85,6 +86,10 @@ typedef struct zathura_page_widget_private_s {
   GtkWidget* drawing_area;           /**< child layer that draws the page */
   GtkWidget* image_popover;          /**< lazily created image context menu */
   GSimpleActionGroup* image_actions; /**< action group for the image popup */
+  GtkWidget* annot_popover;          /**< lazily created annotation context menu */
+  GSimpleActionGroup* annot_actions; /**< action group for the annotation popup */
+  double context_x;                  /**< right click position in the widget */
+  double context_y;                  /**< right click position in the widget */
 } ZathuraPageWidgetPrivate;
 
 G_DEFINE_TYPE_WITH_CODE(ZathuraPageWidget, zathura_page_widget, GTK_TYPE_WIDGET, G_ADD_PRIVATE(ZathuraPageWidget))
@@ -97,6 +102,9 @@ static void zathura_page_widget_set_property(GObject* object, guint prop_id, con
 static void zathura_page_widget_get_property(GObject* object, guint prop_id, GValue* value, GParamSpec* pspec);
 static void evaluate_link_at_mouse_position(ZathuraPageWidget* widget, int oldx, int oldy);
 static void zathura_page_widget_popup_menu(GtkWidget* widget, double x, double y);
+static void cb_menu_annotation_highlight(GSimpleAction* action, GVariant* parameter, gpointer data);
+static void cb_menu_annotation_remove(GSimpleAction* action, GVariant* parameter, gpointer data);
+static void cb_menu_annotation_list(GSimpleAction* action, GVariant* parameter, gpointer data);
 static void cb_menu_image_copy(GSimpleAction* action, GVariant* parameter, gpointer data);
 static void cb_menu_image_save(GSimpleAction* action, GVariant* parameter, gpointer data);
 static void cb_zathura_page_widget_button_press_event(GtkGestureClick* gesture, gint n_press, gdouble x, gdouble y,
@@ -272,6 +280,8 @@ static void zathura_page_widget_init(ZathuraPageWidget* widget) {
   priv->drawing_area  = gtk_drawing_area_new();
   priv->image_popover = NULL;
   priv->image_actions = g_simple_action_group_new();
+  priv->annot_popover = NULL;
+  priv->annot_actions = g_simple_action_group_new();
 
   /* page is drawn into a child drawing area */
   gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(priv->drawing_area), cb_page_draw, widget, NULL);
@@ -296,6 +306,16 @@ static void zathura_page_widget_init(ZathuraPageWidget* widget) {
   g_action_map_add_action_entries(G_ACTION_MAP(priv->image_actions), image_action_entries,
                                   G_N_ELEMENTS(image_action_entries), widget);
   gtk_widget_insert_action_group(GTK_WIDGET(widget), "image", G_ACTION_GROUP(priv->image_actions));
+
+  /* annotation popup actions, used by the right click menu outside images */
+  static const GActionEntry annot_action_entries[] = {
+      {"highlight", cb_menu_annotation_highlight, NULL, NULL, NULL, {0, 0, 0}},
+      {"remove", cb_menu_annotation_remove, NULL, NULL, NULL, {0, 0, 0}},
+      {"list", cb_menu_annotation_list, NULL, NULL, NULL, {0, 0, 0}},
+  };
+  g_action_map_add_action_entries(G_ACTION_MAP(priv->annot_actions), annot_action_entries,
+                                  G_N_ELEMENTS(annot_action_entries), widget);
+  gtk_widget_insert_action_group(GTK_WIDGET(widget), "annot", G_ACTION_GROUP(priv->annot_actions));
 }
 
 GtkWidget* zathura_page_widget_new(zathura_t* zathura, zathura_page_t* page, ZathuraRenderer* renderer,
@@ -334,6 +354,8 @@ static void zathura_page_widget_dispose(GObject* object) {
   g_clear_object(&priv->renderer);
   g_clear_pointer(&priv->image_popover, gtk_widget_unparent);
   g_clear_object(&priv->image_actions);
+  g_clear_pointer(&priv->annot_popover, gtk_widget_unparent);
+  g_clear_object(&priv->annot_actions);
   g_clear_pointer(&priv->drawing_area, gtk_widget_unparent);
 
   G_OBJECT_CLASS(zathura_page_widget_parent_class)->dispose(object);
@@ -1441,32 +1463,102 @@ static void cb_zathura_page_widget_leave_notify(GtkEventControllerMotion* UNUSED
 }
 
 /* show context menu for the image under the click position */
+static void cb_menu_annotation_highlight(GSimpleAction* GIRARA_UNUSED(action), GVariant* GIRARA_UNUSED(parameter),
+                                         gpointer data) {
+  ZathuraPageWidget* page = ZATHURA_PAGE_WIDGET(data);
+  g_return_if_fail(page != NULL);
+  ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(page);
+
+  g_autoptr(girara_list_t) arguments = girara_list_new();
+  cmd_highlight(priv->zathura->ui.session, arguments);
+}
+
+static void cb_menu_annotation_remove(GSimpleAction* GIRARA_UNUSED(action), GVariant* GIRARA_UNUSED(parameter),
+                                      gpointer data) {
+  ZathuraPageWidget* page = ZATHURA_PAGE_WIDGET(data);
+  g_return_if_fail(page != NULL);
+  ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(page);
+
+  girara_list_t* annotations = zathura_page_get_annotations(priv->page, NULL);
+  if (annotations == NULL) {
+    return;
+  }
+
+  zathura_annotation_t* found = NULL;
+  for (size_t idx = 0; idx != girara_list_size(annotations) && found == NULL; ++idx) {
+    zathura_annotation_t* annotation = girara_list_nth(annotations, idx);
+    for (size_t j = 0; j != girara_list_size(annotation->rectangles); ++j) {
+      const zathura_rectangle_t* rect  = girara_list_nth(annotation->rectangles, j);
+      const zathura_rectangle_t scaled = zathura_page_widget_recalc_rectangle(page, *rect);
+      if (scaled.x1 <= priv->context_x && scaled.x2 >= priv->context_x && scaled.y1 <= priv->context_y &&
+          scaled.y2 >= priv->context_y) {
+        found = annotation;
+        break;
+      }
+    }
+  }
+
+  if (found != NULL) {
+    zathura_page_remove_annotation(priv->page, found, NULL);
+    zathura_page_widget_sync_size(page, false);
+    girara_notify(priv->zathura->ui.session, GIRARA_INFO, _("Removed annotation. Use :write to save."));
+  }
+  zathura_page_annotations_free(priv->page, annotations);
+}
+
+static void cb_menu_annotation_list(GSimpleAction* GIRARA_UNUSED(action), GVariant* GIRARA_UNUSED(parameter),
+                                    gpointer data) {
+  ZathuraPageWidget* page = ZATHURA_PAGE_WIDGET(data);
+  g_return_if_fail(page != NULL);
+  ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(page);
+
+  g_autoptr(girara_list_t) arguments = girara_list_new();
+  cmd_annotation_list(priv->zathura->ui.session, arguments);
+}
+
 static void zathura_page_widget_popup_menu(GtkWidget* widget, double x, double y) {
   g_return_if_fail(widget != NULL);
 
   ZathuraPageWidget* page        = ZATHURA_PAGE_WIDGET(widget);
   ZathuraPageWidgetPrivate* priv = zathura_page_widget_get_instance_private(page);
+  priv->context_x                = x;
+  priv->context_y                = y;
 
   if (priv->images.retrieved == false) {
     priv->images.list      = zathura_page_images_get(priv->page, NULL);
     priv->images.retrieved = true;
   }
 
-  if (priv->images.list == NULL) {
-    return;
-  }
-
   /* find the image under the click position */
   zathura_image_t* image = NULL;
-  for (size_t idx = 0; idx != girara_list_size(priv->images.list); ++idx) {
-    zathura_image_t* image_it = girara_list_nth(priv->images.list, idx);
-    zathura_rectangle_t rect  = zathura_page_widget_recalc_rectangle(ZATHURA_PAGE_WIDGET(widget), image_it->position);
-    if (rect.x1 <= x && rect.x2 >= x && rect.y1 <= y && rect.y2 >= y) {
-      image = image_it;
+  if (priv->images.list != NULL) {
+    for (size_t idx = 0; idx != girara_list_size(priv->images.list); ++idx) {
+      zathura_image_t* image_it = girara_list_nth(priv->images.list, idx);
+      zathura_rectangle_t rect  = zathura_page_widget_recalc_rectangle(ZATHURA_PAGE_WIDGET(widget), image_it->position);
+      if (rect.x1 <= x && rect.x2 >= x && rect.y1 <= y && rect.y2 >= y) {
+        image = image_it;
+      }
     }
   }
 
   if (image == NULL) {
+    /* no image: offer the annotation actions */
+    if (priv->annot_popover == NULL) {
+      GMenu* model = g_menu_new();
+      g_menu_append(model, _("Highlight selection"), "annot.highlight");
+      g_menu_append(model, _("Remove annotation here"), "annot.remove");
+      g_menu_append(model, _("List annotations"), "annot.list");
+
+      priv->annot_popover = gtk_popover_menu_new_from_model(G_MENU_MODEL(model));
+      g_object_unref(model);
+
+      gtk_widget_set_parent(priv->annot_popover, widget);
+      gtk_popover_set_has_arrow(GTK_POPOVER(priv->annot_popover), FALSE);
+    }
+
+    gtk_popover_set_pointing_to(GTK_POPOVER(priv->annot_popover),
+                                &(GdkRectangle){.x = (int)x, .y = (int)y, .width = 1, .height = 1});
+    gtk_popover_popup(GTK_POPOVER(priv->annot_popover));
     return;
   }
 
