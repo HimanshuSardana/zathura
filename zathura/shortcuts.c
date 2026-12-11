@@ -2024,3 +2024,31 @@ bool sc_visual_jump(girara_session_t* session, girara_argument_t* UNUSED(argumen
   zathura_visual_jump(zathura);
   return false;
 }
+
+bool sc_highlight(girara_session_t* session, girara_argument_t* GIRARA_UNUSED(argument),
+                  girara_event_t* GIRARA_UNUSED(event), unsigned int GIRARA_UNUSED(t)) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+
+  g_autoptr(girara_list_t) arguments = girara_list_new();
+  return cmd_highlight(session, arguments);
+}
+
+static bool annotation_jump_shortcut(girara_session_t* session, int direction) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+
+  annotation_jump(zathura, direction);
+  return false;
+}
+
+bool sc_annotation_next(girara_session_t* session, girara_argument_t* GIRARA_UNUSED(argument),
+                        girara_event_t* GIRARA_UNUSED(event), unsigned int GIRARA_UNUSED(t)) {
+  return annotation_jump_shortcut(session, 1);
+}
+
+bool sc_annotation_previous(girara_session_t* session, girara_argument_t* GIRARA_UNUSED(argument),
+                            girara_event_t* GIRARA_UNUSED(event), unsigned int GIRARA_UNUSED(t)) {
+  return annotation_jump_shortcut(session, -1);
+}

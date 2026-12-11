@@ -72,6 +72,8 @@ static void cb_color_change(girara_session_t* session, const char* name, girara_
     parse_color(&zathura->ui.colors.highlight_color_active, string_value);
   } else if (g_strcmp0(name, "visual-caret-color") == 0) {
     parse_color(&zathura->ui.colors.visual_caret_color, string_value);
+  } else if (g_strcmp0(name, "annotation-highlight-color") == 0) {
+    parse_color(&zathura->ui.colors.annotation_color, string_value);
   } else if (g_strcmp0(name, "recolor-darkcolor") == 0) {
     if (zathura->ui.document_widget != NULL) {
       zathura_document_widget_set_recolor_colors(zathura->ui.document_widget, NULL, string_value);
@@ -541,6 +543,7 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_add(gsession, "highlight-fg",          NULL,         STRING, false, _("Foreground color for highlighting"),cb_color_change, NULL);
   girara_setting_add(gsession, "highlight-active-color",NULL,         STRING, false, _("Color for highlighting (active)"), cb_color_change, NULL);
   girara_setting_add(gsession, "visual-caret-color",    NULL,         STRING, false, _("Color of the caret in visual mode"), cb_color_change, NULL);
+  girara_setting_add(gsession, "annotation-highlight-color", NULL,     STRING, false, _("Color of new text annotations"), cb_color_change, NULL);
   int_value = 150;
   girara_setting_add(gsession, "visual-flash-duration", &int_value,   INT,    false, _("Milliseconds to highlight text or an image copied in visual mode"), NULL, NULL);
   girara_setting_add(gsession, "render-loading-bg",     NULL,         STRING, false, _("'Loading ...' background color"), cb_color_change, NULL);
@@ -633,6 +636,7 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_set(gsession, "highlight-fg", "rgba(0,0,0,0.5)");
   girara_setting_set(gsession, "highlight-active-color", "rgba(0,188,0,0.5)");
   girara_setting_set(gsession, "visual-caret-color", "rgba(255,128,0,0.7)");
+  girara_setting_set(gsession, "annotation-highlight-color", "rgba(255,255,0,0.5)");
   girara_setting_set(gsession, "render-loading-bg", "#FFFFFF");
   girara_setting_set(gsession, "render-loading-fg", "#000000");
   girara_setting_set(gsession, "signature-success-color", "rgba(18%,80%,33%,0.9)");
@@ -717,6 +721,9 @@ void config_load_default(zathura_t* zathura) {
   girara_shortcut_add(gsession, 0,                GDK_KEY_Up,          NULL, sc_visual_move, VISUAL, UP,                  NULL);
   girara_shortcut_add(gsession, 0,                GDK_KEY_j,           NULL, sc_visual_move, VISUAL, DOWN,                NULL);
   girara_shortcut_add(gsession, 0,                GDK_KEY_Down,        NULL, sc_visual_move, VISUAL, DOWN,                NULL);
+  girara_shortcut_add(gsession, 0, GDK_KEY_H, NULL, sc_highlight, VISUAL, 0, NULL);
+  girara_shortcut_add(gsession, 0, 0, "]a", sc_annotation_next, VISUAL, 0, NULL);
+  girara_shortcut_add(gsession, 0, 0, "[a", sc_annotation_previous, VISUAL, 0, NULL);
   girara_shortcut_add(gsession, 0,                GDK_KEY_w,           NULL, sc_visual_move, VISUAL, WORD_FORWARD,        NULL);
   girara_shortcut_add(gsession, 0,                GDK_KEY_b,           NULL, sc_visual_move, VISUAL, WORD_BACKWARD,       NULL);
   girara_shortcut_add(gsession, 0,                GDK_KEY_e,           NULL, sc_visual_move, VISUAL, WORD_END,            NULL);
@@ -833,6 +840,10 @@ void config_load_default(zathura_t* zathura) {
   girara_inputbar_command_add(gsession, "open",       "o",    cmd_open,                cc_open,       _("Open document"));
   girara_inputbar_command_add(gsession, "quit",       "q",    cmd_quit,                NULL,          _("Close zathura"));
   girara_inputbar_command_add(gsession, "print",      NULL,   cmd_print,               NULL,          _("Print document"));
+  girara_inputbar_command_add(gsession, "highlight",  NULL,   cmd_highlight,           NULL,          _("Highlight the selection, optionally with a comment"));
+  girara_inputbar_command_add(gsession, "annotdel",   NULL,   cmd_annotation_remove,   NULL,          _("Remove annotations under the selection"));
+  girara_inputbar_command_add(gsession, "annotcomment", NULL, cmd_annotation_comment,  NULL,          _("Set the comment of annotations under the selection"));
+  girara_inputbar_command_add(gsession, "annotations", NULL,  cmd_annotation_list,     NULL,          _("List annotations"));
   girara_inputbar_command_add(gsession, "save",       NULL,   cmd_save,                cc_write,      _("Save document"));
   girara_inputbar_command_add(gsession, "save!",      NULL,   cmd_savef,               cc_write,      _("Save document (and force overwriting)"));
   girara_inputbar_command_add(gsession, "write",      NULL,   cmd_save,                cc_write,      _("Save document"));

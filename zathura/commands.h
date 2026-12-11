@@ -8,6 +8,8 @@
 
 #include <girara-gtk/session.h>
 
+#include "types.h"
+
 /**
  * Create a bookmark
  *
@@ -197,5 +199,50 @@ bool cmd_version(girara_session_t* session, girara_list_t* argument_list);
  * @return true if no error occurred
  */
 bool cmd_source(girara_session_t* session, girara_list_t* argument_list);
+
+/**
+ * Highlight the current selection
+ *
+ * @param session The used girara session
+ * @param argument_list Optional comment
+ * @return true if no error occurred
+ */
+bool cmd_highlight(girara_session_t* session, girara_list_t* argument_list);
+
+/**
+ * Remove annotations that intersect the current selection
+ *
+ * @param session The used girara session
+ * @param argument_list Unused
+ * @return true if no error occurred
+ */
+bool cmd_annotation_remove(girara_session_t* session, girara_list_t* argument_list);
+
+/**
+ * Set the comment of annotations that intersect the current selection
+ *
+ * @param session The used girara session
+ * @param argument_list The comment
+ * @return true if no error occurred
+ */
+bool cmd_annotation_comment(girara_session_t* session, girara_list_t* argument_list);
+
+/**
+ * Report the annotations in the document
+ *
+ * @param session The used girara session
+ * @param argument_list Unused
+ * @return true if no error occurred
+ */
+bool cmd_annotation_list(girara_session_t* session, girara_list_t* argument_list);
+
+/**
+ * Jump to the next or previous annotation.
+ *
+ * @param zathura The zathura session
+ * @param direction 1 for the next annotation, -1 for the previous one
+ * @return false
+ */
+bool annotation_jump(zathura_t* zathura, int direction);
 
 #endif // COMMANDS_H

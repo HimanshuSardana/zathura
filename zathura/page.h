@@ -201,6 +201,75 @@ ZATHURA_PLUGIN_API const zathura_text_layout_t* zathura_page_get_text_layout(zat
                                                                              zathura_error_t* error);
 
 /**
+ * Get the annotations on the page.
+ *
+ * @param page Page
+ * @param error Set to an error value (see \ref zathura_error_t) if an error
+ * occurred
+ * @return List of zathura_annotation_t, or NULL if an error occurred or the
+ * plugin does not support annotations
+ */
+ZATHURA_PLUGIN_API girara_list_t* zathura_page_get_annotations(zathura_page_t* page, zathura_error_t* error);
+
+/**
+ * Add an annotation to the page.
+ *
+ * @param page Page
+ * @param annotation The annotation; its plugin-private handle is set on success
+ * @param error Set to an error value (see \ref zathura_error_t) if an error
+ * occurred
+ * @return ZATHURA_ERROR_OK on success
+ */
+ZATHURA_PLUGIN_API zathura_error_t zathura_page_add_annotation(zathura_page_t* page,
+                                                               zathura_annotation_t* annotation,
+                                                               zathura_error_t* error);
+
+/**
+ * Replace the text of an annotation on the page.
+ *
+ * @param page Page
+ * @param annotation The annotation
+ * @param contents The new text
+ * @param error Set to an error value (see \ref zathura_error_t) if an error
+ * occurred
+ * @return ZATHURA_ERROR_OK on success
+ */
+ZATHURA_PLUGIN_API zathura_error_t zathura_page_set_annotation_contents(zathura_page_t* page,
+                                                                        zathura_annotation_t* annotation,
+                                                                        const char* contents,
+                                                                        zathura_error_t* error);
+
+/**
+ * Remove an annotation from the page.
+ *
+ * @param page Page
+ * @param annotation The annotation
+ * @param error Set to an error value (see \ref zathura_error_t) if an error
+ * occurred
+ * @return ZATHURA_ERROR_OK on success
+ */
+ZATHURA_PLUGIN_API zathura_error_t zathura_page_remove_annotation(zathura_page_t* page,
+                                                                  zathura_annotation_t* annotation,
+                                                                  zathura_error_t* error);
+
+/**
+ * Free a single annotation and release its plugin-private handle.
+ *
+ * @param page Page the annotation belongs to
+ * @param annotation The annotation
+ */
+ZATHURA_PLUGIN_API void zathura_page_annotation_free(zathura_page_t* page, zathura_annotation_t* annotation);
+
+/**
+ * Free a list returned by zathura_page_get_annotations(), releasing the
+ * plugin-private handles first.
+ *
+ * @param page Page the annotations belong to
+ * @param annotations The list
+ */
+ZATHURA_PLUGIN_API void zathura_page_annotations_free(zathura_page_t* page, girara_list_t* annotations);
+
+/**
  * Render page
  *
  * Backend rendering is serialized with the document lock. Callers must not hold that lock.

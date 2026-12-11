@@ -122,6 +122,40 @@ typedef zathura_error_t (*zathura_plugin_page_get_text_layout_t)(zathura_page_t*
                                                                  zathura_text_layout_t* layout);
 
 /**
+ * Get the annotations on a page.
+ *
+ * The returned list owns the annotations. Free it with
+ * zathura_page_annotations_free() so the plugin can release its handles.
+ */
+typedef girara_list_t* (*zathura_plugin_page_annotations_get_t)(zathura_page_t* page, void* data,
+                                                                zathura_error_t* error);
+
+/**
+ * Add an annotation to a page.
+ */
+typedef zathura_error_t (*zathura_plugin_page_annotation_add_t)(zathura_page_t* page, void* data,
+                                                                zathura_annotation_t* annotation);
+
+/**
+ * Replace the text of an annotation.
+ */
+typedef zathura_error_t (*zathura_plugin_page_annotation_set_contents_t)(zathura_page_t* page, void* data,
+                                                                         zathura_annotation_t* annotation,
+                                                                         const char* contents);
+
+/**
+ * Remove an annotation from a page.
+ */
+typedef zathura_error_t (*zathura_plugin_page_annotation_remove_t)(zathura_page_t* page, void* data,
+                                                                   zathura_annotation_t* annotation);
+
+/**
+ * Release the plugin-private handle of an annotation.
+ */
+typedef void (*zathura_plugin_page_annotation_free_t)(zathura_page_t* page, void* data,
+                                                      zathura_annotation_t* annotation);
+
+/**
  * Get signatures
  */
 typedef girara_list_t* (*zathura_plugin_page_get_signatures)(zathura_page_t* page, void* data, zathura_error_t* error);
@@ -226,6 +260,31 @@ struct zathura_plugin_functions_s {
    * Get the text layout of a page
    */
   zathura_plugin_page_get_text_layout_t page_get_text_layout;
+
+  /**
+   * Get the annotations on a page
+   */
+  zathura_plugin_page_annotations_get_t page_annotations_get;
+
+  /**
+   * Add an annotation to a page
+   */
+  zathura_plugin_page_annotation_add_t page_annotation_add;
+
+  /**
+   * Replace the text of an annotation
+   */
+  zathura_plugin_page_annotation_set_contents_t page_annotation_set_contents;
+
+  /**
+   * Remove an annotation from a page
+   */
+  zathura_plugin_page_annotation_remove_t page_annotation_remove;
+
+  /**
+   * Release the plugin-private handle of an annotation
+   */
+  zathura_plugin_page_annotation_free_t page_annotation_free;
 };
 
 typedef struct zathura_plugin_definition_s {

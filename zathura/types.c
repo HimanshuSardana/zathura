@@ -82,6 +82,34 @@ void zathura_text_layout_free(zathura_text_layout_t* layout) {
   g_free(layout);
 }
 
+zathura_annotation_t* zathura_annotation_new(zathura_annotation_type_t type) {
+  zathura_annotation_t* annotation = g_try_malloc0(sizeof(zathura_annotation_t));
+  if (annotation == NULL) {
+    return NULL;
+  }
+
+  annotation->type       = type;
+  annotation->rectangles = girara_list_new_with_free(g_free);
+  if (annotation->rectangles == NULL) {
+    g_free(annotation);
+    return NULL;
+  }
+  annotation->color.alpha = 0.5;
+
+  return annotation;
+}
+
+void zathura_annotation_free(zathura_annotation_t* annotation) {
+  if (annotation == NULL) {
+    return;
+  }
+
+  girara_list_free(annotation->rectangles);
+  g_free(annotation->contents);
+  g_free(annotation->author);
+  g_free(annotation);
+}
+
 static void document_information_entry_free(void* data) {
   zathura_document_information_entry_t* entry = data;
   zathura_document_information_entry_free(entry);

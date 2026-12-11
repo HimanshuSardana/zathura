@@ -2451,3 +2451,83 @@ void zathura_visual_reset(zathura_t* zathura) {
   zathura_visual_mouse_clear(zathura);
   visual_flash_clear(zathura);
 }
+
+/* The current selection as annotations, one per page. Returns NULL when there
+ * is no character or line selection. */
+girara_list_t* zathura_visual_get_annotations(zathura_t* zathura) {
+  g_return_val_if_fail(zathura != NULL, NULL);
+
+  zathura_visual_t* visual = zathura->visual;
+  if (visual == NULL || visual->kind == ZATHURA_VISUAL_CARET || visual->kind == ZATHURA_VISUAL_IMAGE) {
+    return NULL;
+  }
+
+  visual_position_t first;
+  visual_position_t last;
+  visual_selection(zathura, &first, &last);
+
+  girara_list_t* list = girara_list_new();
+  if (list == NULL) {
+    return NULL;
+  }
+
+  for (unsigned int page = first.page; page <= last.page; ++page) {
+    const zathura_visual_text_t* text = visual_text(zathura, &visual->texts, page);
+    if (text == NULL || text->n == 0) {
+      continue;
+    }
+
+    const size_t from = page == first.page ? first.index : 0;
+    const size_t to   = page == last.page ? last.index : text->n - 1;
+    girara_list_t* rectangles = visual_selection_rectangles(text, from, to);
+    if (rectangles == NULL || girara_list_size(rectangles) == 0) {
+      girara_list_free(rectangles);
+      continue;
+    }
+
+    zathura_annotation_t* annotation = zathura_annotation_new(ZATHURA_ANNOTATION_HIGHLIGHT);
+    if (annotation == NULL) {
+      girara_list_free(rectangles);
+      continue;
+    }
+    annotation->page = page;
+    for (size_t idx = 0; idx != girara_list_size(rectangles); ++idx) {
+      zathura_rectangle_t* rect = girara_list_nth(rectangles, idx);
+      zathura_rectangle_t* copy = g_try_malloc(sizeof(zathura_rectangle_t));
+      if (copy == NULL) {
+        continue;
+      }
+      *copy = *rect;
+      girara_list_append(annotation->rectangles, copy);
+    }
+    girara_list_free(rectangles);
+
+    if (girara_list_size(annotation->rectangles) == 0) {
+      zathura_annotation_free(annotation);
+      continue;
+    }
+    girara_list_append(list, annotation);
+  }
+
+  if (girara_list_size(list) == 0) {
+    girara_list_free(list);
+    return NULL;
+  }
+  return list;
+}
+
+bool zathura_visual_jump_to_rectangle(zathura_t* zathura, unsigned int page, zathura_rectangle_t rect) {
+  g_return_val_if_fail(zathura != NULL, false);
+  if (zathura->ui.document_widget == NULL || zathura_has_document(zathura) == false) {
+    return false;
+  }
+  if (page >= zathura_document_get_number_of_pages(zathura_get_document(zathura))) {
+    return false;
+  }
+
+  double pos_x = 0;
+  double pos_y = 0;
+  visual_point_to_position(zathura, page, rect, &pos_x, &pos_y);
+  zathura_document_widget_set_position(zathura->ui.document_widget, pos_x, pos_y);
+  return true;
+}

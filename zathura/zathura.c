@@ -121,6 +121,9 @@ zathura_t* zathura_create(void) {
   zathura->global.highlighter_modmask            = GDK_SHIFT_MASK;
   zathura->global.double_click_follow            = true;
 
+  /* no annotation has been jumped to yet */
+  zathura->annotations.cursor = -1;
+
   /* initialize with default paths */
   {
     g_autofree gchar* config_path = girara_get_xdg_path(XDG_CONFIG);

@@ -394,6 +394,120 @@ const zathura_text_layout_t* zathura_page_get_text_layout(zathura_page_t* page, 
   return layout;
 }
 
+girara_list_t* zathura_page_get_annotations(zathura_page_t* page, zathura_error_t* error) {
+  if (page == NULL || page->document == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_INVALID_ARGUMENTS);
+    return NULL;
+  }
+
+  const zathura_plugin_t* plugin              = zathura_document_get_plugin(page->document);
+  const zathura_plugin_functions_t* functions = zathura_plugin_get_functions(plugin);
+  if (functions->page_annotations_get == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_NOT_IMPLEMENTED);
+    return NULL;
+  }
+
+  if (zathura_page_load(page, error) == false) {
+    return NULL;
+  }
+
+  return functions->page_annotations_get(page, page->data, error);
+}
+
+zathura_error_t zathura_page_add_annotation(zathura_page_t* page, zathura_annotation_t* annotation,
+                                            zathura_error_t* error) {
+  if (page == NULL || page->document == NULL || annotation == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_INVALID_ARGUMENTS);
+    return ZATHURA_ERROR_INVALID_ARGUMENTS;
+  }
+
+  const zathura_plugin_t* plugin              = zathura_document_get_plugin(page->document);
+  const zathura_plugin_functions_t* functions = zathura_plugin_get_functions(plugin);
+  if (functions->page_annotation_add == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_NOT_IMPLEMENTED);
+    return ZATHURA_ERROR_NOT_IMPLEMENTED;
+  }
+
+  if (zathura_page_load(page, error) == false) {
+    return ZATHURA_ERROR_UNKNOWN;
+  }
+
+  return functions->page_annotation_add(page, page->data, annotation);
+}
+
+zathura_error_t zathura_page_set_annotation_contents(zathura_page_t* page, zathura_annotation_t* annotation,
+                                                     const char* contents, zathura_error_t* error) {
+  if (page == NULL || page->document == NULL || annotation == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_INVALID_ARGUMENTS);
+    return ZATHURA_ERROR_INVALID_ARGUMENTS;
+  }
+
+  const zathura_plugin_t* plugin              = zathura_document_get_plugin(page->document);
+  const zathura_plugin_functions_t* functions = zathura_plugin_get_functions(plugin);
+  if (functions->page_annotation_set_contents == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_NOT_IMPLEMENTED);
+    return ZATHURA_ERROR_NOT_IMPLEMENTED;
+  }
+
+  return functions->page_annotation_set_contents(page, page->data, annotation, contents);
+}
+
+zathura_error_t zathura_page_remove_annotation(zathura_page_t* page, zathura_annotation_t* annotation,
+                                               zathura_error_t* error) {
+  if (page == NULL || page->document == NULL || annotation == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_INVALID_ARGUMENTS);
+    return ZATHURA_ERROR_INVALID_ARGUMENTS;
+  }
+
+  const zathura_plugin_t* plugin              = zathura_document_get_plugin(page->document);
+  const zathura_plugin_functions_t* functions = zathura_plugin_get_functions(plugin);
+  if (functions->page_annotation_remove == NULL) {
+    zathura_check_set_error(error, ZATHURA_ERROR_NOT_IMPLEMENTED);
+    return ZATHURA_ERROR_NOT_IMPLEMENTED;
+  }
+
+  return functions->page_annotation_remove(page, page->data, annotation);
+}
+
+void zathura_page_annotation_free(zathura_page_t* page, zathura_annotation_t* annotation) {
+  if (annotation == NULL) {
+    return;
+  }
+
+  if (page != NULL && page->document != NULL) {
+    const zathura_plugin_t* plugin              = zathura_document_get_plugin(page->document);
+    const zathura_plugin_functions_t* functions = zathura_plugin_get_functions(plugin);
+    if (functions != NULL && functions->page_annotation_free != NULL) {
+      functions->page_annotation_free(page, page->data, annotation);
+    }
+  }
+
+  zathura_annotation_free(annotation);
+}
+
+void zathura_page_annotations_free(zathura_page_t* page, girara_list_t* annotations) {
+  if (annotations == NULL) {
+    return;
+  }
+
+  if (page != NULL && page->document != NULL) {
+    const zathura_plugin_t* plugin              = zathura_document_get_plugin(page->document);
+    const zathura_plugin_functions_t* functions = zathura_plugin_get_functions(plugin);
+    if (functions != NULL && functions->page_annotation_free != NULL) {
+      for (size_t idx = 0; idx != girara_list_size(annotations); ++idx) {
+        zathura_annotation_t* annotation = girara_list_nth(annotations, idx);
+        functions->page_annotation_free(page, page->data, annotation);
+      }
+    }
+  }
+
+  for (size_t idx = 0; idx != girara_list_size(annotations); ++idx) {
+    zathura_annotation_free(girara_list_nth(annotations, idx));
+  }
+
+  girara_list_free(annotations);
+}
+
 zathura_error_t zathura_page_render(zathura_page_t* page, cairo_t* cairo, bool printing) {
   if (page == NULL || page->document == NULL || cairo == NULL) {
     return ZATHURA_ERROR_INVALID_ARGUMENTS;

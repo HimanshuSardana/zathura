@@ -135,6 +135,7 @@ struct zathura_s {
       GdkRGBA signature_warning;      /**> Color for highlighing  signatures with warnings */
       GdkRGBA signature_error;        /**> Color for highlighing invalid signatures */
       GdkRGBA visual_caret_color;     /**< Color of the caret in visual mode */
+      GdkRGBA annotation_color;       /**< Color of new text annotations */
     } colors;
 
     GtkWidget* view;                            /**< Scrolled Window */
@@ -142,6 +143,10 @@ struct zathura_s {
     GtkWidget* index;                           /**< Widget to show the index of the document */
     zathura_adjust_mode_t inputbar_adjust_mode; /**< Adjustment mode before focusing the inputbar */
   } ui;
+
+  struct {
+    int cursor; /**< Index of the annotation last jumped to, -1 if none */
+  } annotations;
 
   struct {
     struct document_replacement_s* replacement; /**< Detached view waiting for its focused page */

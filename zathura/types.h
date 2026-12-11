@@ -170,6 +170,61 @@ typedef struct zathura_text_layout_s {
 ZATHURA_PLUGIN_API void zathura_text_layout_free(zathura_text_layout_t* layout);
 
 /**
+ * Kinds of annotation the core knows how to create and navigate.
+ */
+typedef enum zathura_annotation_type_e {
+  ZATHURA_ANNOTATION_HIGHLIGHT, /**< Highlight the selected text */
+  ZATHURA_ANNOTATION_UNDERLINE, /**< Underline the selected text */
+  ZATHURA_ANNOTATION_SQUIGGLY,  /**< Squiggly underline under the selected text */
+  ZATHURA_ANNOTATION_STRIKEOUT, /**< Strike through the selected text */
+  ZATHURA_ANNOTATION_NOTE,      /**< A note at a point */
+} zathura_annotation_type_t;
+
+/**
+ * Colour of an annotation, each component in the range 0 to 1.
+ */
+typedef struct zathura_annotation_color_s {
+  double red;   /**< Red */
+  double green; /**< Green */
+  double blue;  /**< Blue */
+  double alpha; /**< Alpha */
+} zathura_annotation_color_t;
+
+/**
+ * An annotation on a page.
+ *
+ * The rectangles are in unscaled page coordinates with the origin in the top
+ * left corner, one per visual line, like the selection rectangles of the page
+ * widget. The plugin-private data is opaque to the core and freed with
+ * zathura_page_annotations_free().
+ */
+typedef struct zathura_annotation_s {
+  zathura_annotation_type_t type; /**< Kind of annotation */
+  unsigned int page;              /**< Page index */
+  girara_list_t* rectangles;      /**< zathura_rectangle_t, one per line */
+  zathura_annotation_color_t color; /**< Colour */
+  char* contents;                 /**< Text of the annotation */
+  char* author;                   /**< Author, if the document has one */
+  void* data;                     /**< Plugin-private handle */
+} zathura_annotation_t;
+
+/**
+ * Allocate an empty annotation of a kind.
+ *
+ * @param type The kind of annotation
+ * @return The annotation, or NULL on allocation failure
+ */
+ZATHURA_PLUGIN_API zathura_annotation_t* zathura_annotation_new(zathura_annotation_type_t type);
+
+/**
+ * Free an annotation. Only the fields owned by the core are freed; the
+ * plugin-private data is released by zathura_page_annotations_free().
+ *
+ * @param annotation The annotation to free
+ */
+ZATHURA_PLUGIN_API void zathura_annotation_free(zathura_annotation_t* annotation);
+
+/**
  * Image structure
  */
 typedef struct zathura_image_s {

@@ -27,6 +27,7 @@
 #include "render.h"
 #include "shortcuts.h"
 #include "utils.h"
+#include "visual.h"
 #include "zathura.h"
 
 bool cmd_bookmark_create(girara_session_t* session, girara_list_t* argument_list) {
@@ -709,4 +710,388 @@ bool cmd_source(girara_session_t* session, girara_list_t* argument_list) {
   config_load_files(zathura);
 
   return true;
+}
+
+/* Annotation support
+ *
+ * Highlights, underlines and notes live in the document for as long as it is
+ * open and are written to disk with :write, which the backend already
+ * implements. Adding or removing one invalidates the rendered page surface so
+ * the backend can draw the annotation again. */
+
+static bool rectangles_intersect(const zathura_rectangle_t* a, const zathura_rectangle_t* b) {
+  return a->x1 < b->x2 && b->x1 < a->x2 && a->y1 < b->y2 && b->y1 < a->y2;
+}
+
+static bool annotation_intersects(const zathura_annotation_t* annotation, girara_list_t* rectangles) {
+  for (size_t i = 0; i != girara_list_size(annotation->rectangles); ++i) {
+    const zathura_rectangle_t* a = girara_list_nth(annotation->rectangles, i);
+    for (size_t j = 0; j != girara_list_size(rectangles); ++j) {
+      const zathura_rectangle_t* b = girara_list_nth(rectangles, j);
+      if (rectangles_intersect(a, b)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static void refresh_page(zathura_t* zathura, unsigned int page_index) {
+  ZathuraPageWidget* widget = zathura_page_get_widget_by_number(zathura, page_index);
+  if (widget != NULL) {
+    /* drops the cached surface and queues a draw, which re-renders the page
+     * with the annotation the backend now has */
+    zathura_page_widget_sync_size(widget, false);
+  }
+}
+
+static zathura_annotation_color_t annotation_color(zathura_t* zathura) {
+  const GdkRGBA* color = &zathura->ui.colors.annotation_color;
+  zathura_annotation_color_t out = {color->red, color->green, color->blue, color->alpha};
+  return out;
+}
+
+static void free_selection(girara_list_t* annotations) {
+  if (annotations == NULL) {
+    return;
+  }
+  for (size_t idx = 0; idx != girara_list_size(annotations); ++idx) {
+    zathura_annotation_free(girara_list_nth(annotations, idx));
+  }
+  girara_list_free(annotations);
+}
+
+bool cmd_highlight(girara_session_t* session, girara_list_t* argument_list) {
+  g_return_val_if_fail(session != NULL && argument_list != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+
+  if (zathura_has_document(zathura) == false) {
+    girara_notify(session, GIRARA_ERROR, _("No document opened."));
+    return false;
+  }
+
+  g_autoptr(girara_list_t) selection = zathura_visual_get_annotations(zathura);
+  if (selection == NULL) {
+    girara_notify(session, GIRARA_ERROR, _("Select text first: v, then a motion."));
+    return false;
+  }
+
+  g_autofree char* comment = NULL;
+  if (girara_list_size(argument_list) > 0) {
+    GString* text = g_string_new(girara_list_nth(argument_list, 0));
+    for (size_t idx = 1; idx != girara_list_size(argument_list); ++idx) {
+      g_string_append_c(text, ' ');
+      g_string_append(text, girara_list_nth(argument_list, idx));
+    }
+    comment = g_string_free(text, FALSE);
+  }
+
+  zathura_document_t* document = zathura_get_document(zathura);
+  const zathura_annotation_color_t color = annotation_color(zathura);
+
+  unsigned int added = 0;
+  for (size_t idx = 0; idx != girara_list_size(selection); ++idx) {
+    zathura_annotation_t* annotation = girara_list_nth(selection, idx);
+    zathura_page_t* page             = zathura_document_get_page(document, annotation->page);
+    if (page == NULL) {
+      continue;
+    }
+
+    annotation->type    = ZATHURA_ANNOTATION_HIGHLIGHT;
+    annotation->color   = color;
+    annotation->contents = comment != NULL ? g_strdup(comment) : NULL;
+
+    if (zathura_page_add_annotation(page, annotation, NULL) == ZATHURA_ERROR_OK) {
+      ++added;
+      refresh_page(zathura, annotation->page);
+    }
+    zathura_page_annotation_free(page, annotation);
+  }
+
+  zathura_visual_exit(zathura);
+
+  if (added == 0) {
+    girara_notify(session, GIRARA_ERROR, _("Could not add a highlight."));
+    return false;
+  }
+  girara_notify(session, GIRARA_INFO, _("Added %u highlight(s). Use :write to save."), added);
+  return false;
+}
+
+bool cmd_annotation_remove(girara_session_t* session, girara_list_t* GIRARA_UNUSED(argument_list)) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+
+  if (zathura_has_document(zathura) == false) {
+    girara_notify(session, GIRARA_ERROR, _("No document opened."));
+    return false;
+  }
+
+  g_autoptr(girara_list_t) selection = zathura_visual_get_annotations(zathura);
+  if (selection == NULL) {
+    girara_notify(session, GIRARA_ERROR, _("Select the highlighted text first."));
+    return false;
+  }
+
+  zathura_document_t* document = zathura_get_document(zathura);
+  unsigned int removed         = 0;
+
+  for (size_t idx = 0; idx != girara_list_size(selection); ++idx) {
+    zathura_annotation_t* target = girara_list_nth(selection, idx);
+    zathura_page_t* page         = zathura_document_get_page(document, target->page);
+    if (page == NULL) {
+      continue;
+    }
+
+    girara_list_t* existing = zathura_page_get_annotations(page, NULL);
+    if (existing == NULL) {
+      continue;
+    }
+
+    bool changed = false;
+    for (size_t j = 0; j != girara_list_size(existing); ++j) {
+      zathura_annotation_t* annotation = girara_list_nth(existing, j);
+      if (annotation_intersects(annotation, target->rectangles) == false) {
+        continue;
+      }
+      if (zathura_page_remove_annotation(page, annotation, NULL) == ZATHURA_ERROR_OK) {
+        ++removed;
+        changed = true;
+      }
+    }
+    zathura_page_annotations_free(page, existing);
+    if (changed) {
+      refresh_page(zathura, target->page);
+    }
+  }
+
+  free_selection(g_steal_pointer(&selection));
+  zathura_visual_exit(zathura);
+
+  if (removed == 0) {
+    girara_notify(session, GIRARA_ERROR, _("No annotation under the selection."));
+    return false;
+  }
+  girara_notify(session, GIRARA_INFO, _("Removed %u annotation(s). Use :write to save."), removed);
+  return false;
+}
+
+bool cmd_annotation_comment(girara_session_t* session, girara_list_t* argument_list) {
+  g_return_val_if_fail(session != NULL && argument_list != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+
+  if (girara_list_size(argument_list) == 0) {
+    girara_notify(session, GIRARA_ERROR, _("Usage: annotcomment <text>"));
+    return false;
+  }
+
+  g_autoptr(girara_list_t) selection = zathura_visual_get_annotations(zathura);
+  if (selection == NULL) {
+    girara_notify(session, GIRARA_ERROR, _("Select the annotated text first."));
+    return false;
+  }
+
+  GString* text = g_string_new(girara_list_nth(argument_list, 0));
+  for (size_t idx = 1; idx != girara_list_size(argument_list); ++idx) {
+    g_string_append_c(text, ' ');
+    g_string_append(text, girara_list_nth(argument_list, idx));
+  }
+  g_autofree char* comment = g_string_free(text, FALSE);
+
+  zathura_document_t* document = zathura_get_document(zathura);
+  unsigned int updated         = 0;
+
+  for (size_t idx = 0; idx != girara_list_size(selection); ++idx) {
+    zathura_annotation_t* target = girara_list_nth(selection, idx);
+    zathura_page_t* page         = zathura_document_get_page(document, target->page);
+    if (page == NULL) {
+      continue;
+    }
+
+    girara_list_t* existing = zathura_page_get_annotations(page, NULL);
+    if (existing == NULL) {
+      continue;
+    }
+    for (size_t j = 0; j != girara_list_size(existing); ++j) {
+      zathura_annotation_t* annotation = girara_list_nth(existing, j);
+      if (annotation_intersects(annotation, target->rectangles) == false) {
+        continue;
+      }
+      if (zathura_page_set_annotation_contents(page, annotation, comment, NULL) == ZATHURA_ERROR_OK) {
+        ++updated;
+      }
+    }
+    zathura_page_annotations_free(page, existing);
+  }
+
+  free_selection(g_steal_pointer(&selection));
+  zathura_visual_exit(zathura);
+
+  if (updated == 0) {
+    girara_notify(session, GIRARA_ERROR, _("No annotation under the selection."));
+    return false;
+  }
+  girara_notify(session, GIRARA_INFO, _("Updated %u annotation(s). Use :write to save."), updated);
+  return false;
+}
+
+bool cmd_annotation_list(girara_session_t* session, girara_list_t* GIRARA_UNUSED(argument_list)) {
+  g_return_val_if_fail(session != NULL, false);
+  g_return_val_if_fail(session->global.data != NULL, false);
+  zathura_t* zathura = session->global.data;
+
+  if (zathura_has_document(zathura) == false) {
+    girara_notify(session, GIRARA_ERROR, _("No document opened."));
+    return false;
+  }
+
+  zathura_document_t* document = zathura_get_document(zathura);
+  const unsigned int pages     = zathura_document_get_number_of_pages(document);
+  unsigned int count           = 0;
+  GString* summary             = g_string_new(NULL);
+
+  for (unsigned int page_index = 0; page_index != pages; ++page_index) {
+    zathura_page_t* page = zathura_document_get_page(document, page_index);
+    if (page == NULL) {
+      continue;
+    }
+    girara_list_t* annotations = zathura_page_get_annotations(page, NULL);
+    if (annotations == NULL) {
+      continue;
+    }
+    for (size_t idx = 0; idx != girara_list_size(annotations); ++idx) {
+      zathura_annotation_t* annotation = girara_list_nth(annotations, idx);
+      ++count;
+      if (count <= 8) {
+        if (summary->len != 0) {
+          g_string_append(summary, "; ");
+        }
+        g_string_append_printf(summary, _("p%u: %s"), page_index + 1,
+                               annotation->contents != NULL && annotation->contents[0] != '\0'
+                                   ? annotation->contents
+                                   : _("(no comment)"));
+      }
+    }
+    zathura_page_annotations_free(page, annotations);
+  }
+
+  if (count == 0) {
+    girara_notify(session, GIRARA_INFO, _("No annotations."));
+  } else if (count <= 8) {
+    girara_notify(session, GIRARA_INFO, _("%u annotation(s): %s"), count, summary->str);
+  } else {
+    girara_notify(session, GIRARA_INFO, _("%u annotation(s), first few: %s ..."), count, summary->str);
+  }
+  g_string_free(summary, TRUE);
+  return false;
+}
+
+/* flat list of annotations, sorted by page and vertical position */
+typedef struct annotation_entry_s {
+  unsigned int page;
+  double y;
+  zathura_rectangle_t rect;
+  char* contents;
+} annotation_entry_t;
+
+static void annotation_entry_free(gpointer data) {
+  annotation_entry_t* entry = data;
+  g_free(entry->contents);
+  g_free(entry);
+}
+
+static girara_list_t* collect_annotations(zathura_t* zathura) {
+  zathura_document_t* document = zathura_get_document(zathura);
+  const unsigned int pages     = zathura_document_get_number_of_pages(document);
+  girara_list_t* list          = girara_list_new_with_free(annotation_entry_free);
+  if (list == NULL) {
+    return NULL;
+  }
+
+  for (unsigned int page_index = 0; page_index != pages; ++page_index) {
+    zathura_page_t* page = zathura_document_get_page(document, page_index);
+    if (page == NULL) {
+      continue;
+    }
+    girara_list_t* annotations = zathura_page_get_annotations(page, NULL);
+    if (annotations == NULL) {
+      continue;
+    }
+    for (size_t idx = 0; idx != girara_list_size(annotations); ++idx) {
+      zathura_annotation_t* annotation = girara_list_nth(annotations, idx);
+      if (girara_list_size(annotation->rectangles) == 0) {
+        continue;
+      }
+      const zathura_rectangle_t* rect = girara_list_nth(annotation->rectangles, 0);
+      annotation_entry_t* entry       = g_try_malloc0(sizeof(annotation_entry_t));
+      if (entry == NULL) {
+        continue;
+      }
+      entry->page     = page_index;
+      entry->y        = rect->y1;
+      entry->rect     = *rect;
+      entry->contents = g_strdup(annotation->contents != NULL ? annotation->contents : "");
+      girara_list_append(list, entry);
+    }
+    zathura_page_annotations_free(page, annotations);
+  }
+
+  return list;
+}
+
+static int annotation_entry_compare(gconstpointer a, gconstpointer b) {
+  const annotation_entry_t* ea = *(const annotation_entry_t**)a;
+  const annotation_entry_t* eb = *(const annotation_entry_t**)b;
+  if (ea->page != eb->page) {
+    return ea->page < eb->page ? -1 : 1;
+  }
+  if (ea->y != eb->y) {
+    return ea->y < eb->y ? -1 : 1;
+  }
+  return 0;
+}
+
+bool annotation_jump(zathura_t* zathura, int direction) {
+  if (zathura == NULL || zathura_has_document(zathura) == false) {
+    return false;
+  }
+
+  g_autoptr(girara_list_t) list = collect_annotations(zathura);
+  const size_t count            = list != NULL ? girara_list_size(list) : 0;
+  if (count == 0) {
+    girara_notify(zathura->ui.session, GIRARA_INFO, _("No annotations."));
+    return false;
+  }
+
+  /* sort the entries by page and position */
+  GArray* array = g_array_new(FALSE, FALSE, sizeof(annotation_entry_t*));
+  for (size_t idx = 0; idx != count; ++idx) {
+    annotation_entry_t* entry = girara_list_nth(list, idx);
+    g_array_append_val(array, entry);
+  }
+  g_array_sort(array, annotation_entry_compare);
+
+  int cursor = zathura->annotations.cursor;
+  if (cursor < 0) {
+    cursor = direction > 0 ? 0 : (int)count - 1;
+  } else {
+    cursor += direction;
+  }
+  if (cursor < 0) {
+    cursor = 0;
+  }
+  if (cursor >= (int)count) {
+    cursor = (int)count - 1;
+  }
+  zathura->annotations.cursor = cursor;
+
+  const annotation_entry_t* entry = g_array_index(array, annotation_entry_t*, cursor);
+  zathura_visual_jump_to_rectangle(zathura, entry->page, entry->rect);
+  girara_notify(zathura->ui.session, GIRARA_INFO, _("Annotation %d/%zu (page %u): %s"), cursor + 1, count,
+                entry->page + 1, entry->contents[0] != '\0' ? entry->contents : _("(no comment)"));
+  g_array_free(array, TRUE);
+  return false;
 }

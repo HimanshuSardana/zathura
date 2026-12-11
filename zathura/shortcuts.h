@@ -532,4 +532,38 @@ bool sc_visual_jump(girara_session_t* session, girara_argument_t* argument, gira
  */
 bool apply_equal_page_mode(zathura_t* zathura, zathura_equal_mode_t mode);
 
+/**
+ * Highlight the current selection
+ *
+ * @param session The used girara session
+ * @param argument Unused
+ * @param event Girara event
+ * @param t Number of executions
+ * @return true if no error occurred
+ */
+bool sc_highlight(girara_session_t* session, girara_argument_t* argument, girara_event_t* event, unsigned int t);
+
+/**
+ * Jump to the next annotation
+ *
+ * @param session The used girara session
+ * @param argument Unused
+ * @param event Girara event
+ * @param t Number of executions
+ * @return false
+ */
+bool sc_annotation_next(girara_session_t* session, girara_argument_t* argument, girara_event_t* event, unsigned int t);
+
+/**
+ * Jump to the previous annotation
+ *
+ * @param session The used girara session
+ * @param argument Unused
+ * @param event Girara event
+ * @param t Number of executions
+ * @return false
+ */
+bool sc_annotation_previous(girara_session_t* session, girara_argument_t* argument, girara_event_t* event,
+                            unsigned int t);
+
 #endif // SHORTCUTS_H

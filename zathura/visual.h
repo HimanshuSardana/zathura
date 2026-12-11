@@ -318,6 +318,25 @@ bool zathura_visual_mouse_release(zathura_t* zathura);
 void zathura_visual_mouse_cancel(zathura_t* zathura);
 
 /**
+ * The current selection as annotations, one per page. Each annotation is a
+ * highlight with one rectangle per visual line.
+ *
+ * @param zathura The zathura session
+ * @return List of zathura_annotation_t, or NULL if nothing is selected
+ */
+girara_list_t* zathura_visual_get_annotations(zathura_t* zathura);
+
+/**
+ * Scroll the viewport to a rectangle of a page.
+ *
+ * @param zathura The zathura session
+ * @param page The page index
+ * @param rect The rectangle in page coordinates
+ * @return true if the position changed
+ */
+bool zathura_visual_jump_to_rectangle(zathura_t* zathura, unsigned int page, zathura_rectangle_t rect);
+
+/**
  * Clear the mouse selection over several pages
  *
  * @param zathura The zathura session
