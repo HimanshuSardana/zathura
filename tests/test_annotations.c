@@ -125,6 +125,9 @@ static void test_annotation_roundtrip(void) {
   g_assert_cmpuint(girara_list_size(stored->rectangles), >, 0);
   g_assert_cmpfloat(stored->color.red, >, 0.9);
   g_assert_cmpfloat(stored->color.blue, <, 0.1);
+  /* opacity is stored as the PDF /CA entry and must not come back as 1.0 */
+  g_assert_cmpfloat(stored->color.alpha, >, 0.4);
+  g_assert_cmpfloat(stored->color.alpha, <, 0.6);
   zathura_page_annotations_free(page, annotations);
 
   /* save a copy */
@@ -144,6 +147,8 @@ static void test_annotation_roundtrip(void) {
   zathura_annotation_t* persisted = girara_list_nth(saved, 0);
   g_assert_cmpint(persisted->type, ==, ZATHURA_ANNOTATION_HIGHLIGHT);
   g_assert_cmpstr(persisted->contents, ==, "test highlight");
+  g_assert_cmpfloat(persisted->color.alpha, >, 0.4);
+  g_assert_cmpfloat(persisted->color.alpha, <, 0.6);
   zathura_page_annotations_free(reopened_page, saved);
   zathura_document_free(reopened);
 
