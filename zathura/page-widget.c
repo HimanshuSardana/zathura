@@ -605,6 +605,16 @@ static zathura_device_factors_t get_safe_device_factors(cairo_surface_t* surface
   return factors;
 }
 
+/* Overlays are drawn on top of the page text, so they must stay translucent
+ * even when the configured color has no alpha component: themes commonly set
+ * an opaque #rrggbb for highlight-color, which would hide the text. */
+#define OVERLAY_MAX_ALPHA 0.5
+
+static void set_overlay_color(cairo_t* cairo, const GdkRGBA* color) {
+  const double alpha = color->alpha < OVERLAY_MAX_ALPHA ? color->alpha : OVERLAY_MAX_ALPHA;
+  cairo_set_source_rgba(cairo, color->red, color->green, color->blue, alpha);
+}
+
 static void cb_page_draw(GtkDrawingArea* GIRARA_UNUSED(area), cairo_t* cairo, int width, int height, gpointer data) {
   GtkWidget* widget              = GTK_WIDGET(data);
   ZathuraPageWidget* page        = ZATHURA_PAGE_WIDGET(widget);
@@ -777,10 +787,10 @@ static void cb_page_draw(GtkDrawingArea* GIRARA_UNUSED(area), cairo_t* cairo, in
         /* draw position */
         if ((int)idx == priv->search.current) {
           const GdkRGBA color = zathura->ui.colors.highlight_color_active;
-          cairo_set_source_rgba(cairo, color.red, color.green, color.blue, color.alpha);
+          set_overlay_color(cairo, &color);
         } else {
           const GdkRGBA color = zathura->ui.colors.highlight_color;
-          cairo_set_source_rgba(cairo, color.red, color.green, color.blue, color.alpha);
+          set_overlay_color(cairo, &color);
         }
         cairo_rectangle(cairo, rectangle.x1, rectangle.y1, (rectangle.x2 - rectangle.x1),
                         (rectangle.y2 - rectangle.y1));
@@ -789,7 +799,7 @@ static void cb_page_draw(GtkDrawingArea* GIRARA_UNUSED(area), cairo_t* cairo, in
     }
     if (priv->selection.list != NULL && priv->selection.draw == true) {
       const GdkRGBA color = priv->zathura->ui.colors.highlight_color;
-      cairo_set_source_rgba(cairo, color.red, color.green, color.blue, color.alpha);
+      set_overlay_color(cairo, &color);
       for (size_t idx = 0; idx != girara_list_size(priv->selection.list); ++idx) {
         zathura_rectangle_t* rect     = girara_list_nth(priv->selection.list, idx);
         zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(ZATHURA_PAGE_WIDGET(widget), *rect);
@@ -804,7 +814,7 @@ static void cb_page_draw(GtkDrawingArea* GIRARA_UNUSED(area), cairo_t* cairo, in
         continue;
       }
       const GdkRGBA color = priv->zathura->ui.colors.highlight_color;
-      cairo_set_source_rgba(cairo, color.red, color.green, color.blue, color.alpha);
+      set_overlay_color(cairo, &color);
       for (size_t idx = 0; idx != girara_list_size(visual_layers[layer]); ++idx) {
         zathura_rectangle_t* rect     = girara_list_nth(visual_layers[layer], idx);
         zathura_rectangle_t rectangle = zathura_page_widget_recalc_rectangle(ZATHURA_PAGE_WIDGET(widget), *rect);
